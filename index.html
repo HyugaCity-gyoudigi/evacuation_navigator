@@ -1,0 +1,978 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0f766e">
+  <title>避難先ナビ</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #18323a;
+      --muted: #587078;
+      --line: #dce7e8;
+      --paper: #ffffff;
+      --canvas: #f2f7f6;
+      --teal: #0f766e;
+      --teal-dark: #0b5f59;
+      --blue: #245b7a;
+      --orange: #a94a13;
+      --warning-bg: #fff5e9;
+      --warning-line: #f1c89e;
+      --shadow: 0 10px 30px rgba(24, 50, 58, 0.07);
+      font-family: "Noto Sans JP", "Hiragino Kaku Gothic ProN", "Yu Gothic", Meiryo, sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      color: var(--ink);
+      background:
+        radial-gradient(circle at 5% 0%, rgba(15, 118, 110, 0.10), transparent 28rem),
+        var(--canvas);
+      line-height: 1.65;
+    }
+
+    button, a { font: inherit; }
+    button:focus-visible, a:focus-visible, summary:focus-visible {
+      outline: 3px solid #e99c56;
+      outline-offset: 3px;
+    }
+
+    .topbar {
+      color: #fff;
+      background: linear-gradient(112deg, #0b5f59 0%, #0f766e 56%, #286a80 100%);
+      padding: 22px 20px;
+    }
+
+    .topbar-inner {
+      width: min(1120px, 100%);
+      margin: 0 auto;
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .brand-mark {
+      width: 46px;
+      height: 46px;
+      display: grid;
+      place-items: center;
+      flex: 0 0 auto;
+      border-radius: 15px;
+      background: rgba(255, 255, 255, 0.17);
+      border: 1px solid rgba(255, 255, 255, 0.28);
+    }
+
+    .brand-mark svg { width: 27px; height: 27px; }
+    .brand-copy p { margin: 0 0 1px; color: rgba(255,255,255,.78); font-size: .78rem; letter-spacing: .11em; }
+    .brand-copy h1 { margin: 0; font-size: 1.42rem; line-height: 1.25; letter-spacing: .02em; }
+
+    .container {
+      width: min(1120px, 100%);
+      margin: 0 auto;
+      padding: 24px 20px 44px;
+    }
+
+    .warning {
+      display: flex;
+      gap: 14px;
+      align-items: flex-start;
+      padding: 16px 18px;
+      border: 1px solid var(--warning-line);
+      border-radius: 16px;
+      color: #65340f;
+      background: var(--warning-bg);
+    }
+
+    .warning-icon {
+      flex: 0 0 28px;
+      width: 28px;
+      height: 28px;
+      display: grid;
+      place-items: center;
+      border-radius: 50%;
+      color: #fff;
+      background: var(--orange);
+      font-weight: 800;
+      line-height: 1;
+      margin-top: 2px;
+    }
+
+    .warning strong { display: block; margin-bottom: 3px; }
+    .warning p { margin: 0; font-size: .92rem; }
+
+    .top-grid {
+      display: grid;
+      grid-template-columns: minmax(0, .92fr) minmax(0, 1.08fr);
+      gap: 18px;
+      margin-top: 18px;
+    }
+
+    .panel {
+      min-width: 0;
+      padding: 22px;
+      border: 1px solid var(--line);
+      border-radius: 20px;
+      background: var(--paper);
+      box-shadow: var(--shadow);
+    }
+
+    .section-kicker {
+      margin: 0 0 3px;
+      color: var(--teal);
+      font-size: .72rem;
+      font-weight: 800;
+      letter-spacing: .12em;
+    }
+
+    h2 {
+      margin: 0;
+      font-size: 1.15rem;
+      line-height: 1.4;
+    }
+
+    .controls-panel h2 { margin-bottom: 16px; }
+
+    .field-label {
+      display: block;
+      margin: 0 0 8px;
+      color: var(--muted);
+      font-size: .88rem;
+      font-weight: 700;
+    }
+
+    .segmented {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 7px;
+      padding: 6px;
+      border-radius: 15px;
+      background: #edf3f3;
+    }
+
+    .hazard-button {
+      min-height: 52px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 9px;
+      border: 0;
+      border-radius: 11px;
+      color: #36545c;
+      background: transparent;
+      cursor: pointer;
+      font-weight: 800;
+      transition: background .16s ease, color .16s ease, transform .16s ease;
+    }
+
+    .hazard-button:hover { transform: translateY(-1px); }
+    .hazard-button svg { width: 21px; height: 21px; }
+    .hazard-button[data-hazard="earthquake"][aria-pressed="true"] {
+      color: #fff;
+      background: var(--blue);
+      box-shadow: 0 4px 12px rgba(36, 91, 122, .2);
+    }
+    .hazard-button[data-hazard="tsunami"][aria-pressed="true"] {
+      color: #fff;
+      background: var(--teal);
+      box-shadow: 0 4px 12px rgba(15, 118, 110, .2);
+    }
+
+    .count-line {
+      margin: 10px 1px 17px;
+      color: var(--muted);
+      font-size: .84rem;
+    }
+
+    .locate-button {
+      width: 100%;
+      min-height: 52px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 9px;
+      padding: 10px 15px;
+      border: 0;
+      border-radius: 13px;
+      color: #fff;
+      background: var(--teal);
+      cursor: pointer;
+      font-weight: 800;
+      box-shadow: 0 5px 14px rgba(15, 118, 110, .18);
+      transition: background .16s ease, transform .16s ease;
+    }
+
+    .locate-button:hover { background: var(--teal-dark); transform: translateY(-1px); }
+    .locate-button:disabled { cursor: wait; opacity: .72; transform: none; }
+    .locate-button svg { width: 20px; height: 20px; }
+
+    .location-status {
+      min-height: 26px;
+      margin: 10px 2px 0;
+      color: var(--muted);
+      font-size: .84rem;
+    }
+    .location-status[data-tone="success"] { color: #176044; }
+    .location-status[data-tone="error"] { color: #9d331f; }
+    .location-status[data-tone="loading"] { color: #245b7a; }
+
+    .nearest-panel { display: flex; flex-direction: column; }
+    .panel-heading {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 15px;
+    }
+
+    .hazard-badge {
+      flex: 0 0 auto;
+      padding: 5px 10px;
+      border-radius: 999px;
+      color: #245b7a;
+      background: #eaf2f7;
+      font-size: .8rem;
+      font-weight: 800;
+    }
+    .hazard-badge[data-hazard="tsunami"] { color: #0b625b; background: #e7f5f2; }
+
+    .nearest-result {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      min-height: 164px;
+      padding: 17px;
+      border: 1px solid #dcebea;
+      border-radius: 16px;
+      background: linear-gradient(135deg, #f6fbfa, #f2f7fa);
+    }
+
+    .empty-state {
+      display: flex;
+      align-items: center;
+      gap: 13px;
+      color: var(--muted);
+    }
+
+    .empty-icon, .nearest-icon {
+      width: 45px;
+      height: 45px;
+      display: grid;
+      place-items: center;
+      flex: 0 0 auto;
+      border-radius: 14px;
+      color: var(--teal);
+      background: #dff1ed;
+      font-size: 1.35rem;
+      font-weight: 800;
+    }
+
+    .empty-state p { margin: 0; }
+    .nearest-main { display: flex; align-items: flex-start; gap: 13px; }
+    .nearest-copy { min-width: 0; flex: 1; }
+    .nearest-name {
+      margin: 1px 0 4px;
+      font-size: 1.08rem;
+      line-height: 1.45;
+      overflow-wrap: anywhere;
+    }
+    .nearest-type { margin: 0; color: var(--muted); font-size: .84rem; }
+    .distance-block {
+      margin: 14px 0 0 58px;
+      display: flex;
+      align-items: baseline;
+      flex-wrap: wrap;
+      gap: 7px;
+    }
+    .distance-caption { color: var(--muted); font-size: .8rem; }
+    .distance-value { color: var(--teal-dark); font-size: 1.16rem; font-weight: 900; }
+    .route-button {
+      min-height: 40px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 8px 13px;
+      border: 1px solid #0f766e;
+      border-radius: 11px;
+      color: #0b625b;
+      background: #fff;
+      text-decoration: none;
+      font-size: .86rem;
+      font-weight: 800;
+      white-space: nowrap;
+      transition: background .16s ease;
+    }
+    .route-button:hover { background: #eaf7f4; }
+    .nearest-action { margin: 12px 0 0 58px; }
+    .nearest-caution {
+      margin: 12px 0 0;
+      color: #8a421d;
+      font-size: .82rem;
+    }
+
+    .content-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.55fr) minmax(300px, .85fr);
+      gap: 18px;
+      margin-top: 18px;
+      align-items: stretch;
+    }
+
+    .map-panel { padding: 18px; }
+    .map-title-row {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+      margin: 1px 2px 12px;
+    }
+    .map-title-row p { margin: 0; color: var(--muted); font-size: .8rem; }
+    .map-frame {
+      position: relative;
+      overflow: hidden;
+      border: 1px solid #d8e3e2;
+      border-radius: 15px;
+      background: #e8f0ed;
+    }
+    #map { width: 100%; height: 390px; background: #e8f0ed; }
+    .map-status {
+      position: absolute;
+      z-index: 1000;
+      inset: 0;
+      display: grid;
+      place-items: center;
+      padding: 25px;
+      color: #36545c;
+      background: rgba(245, 249, 248, .94);
+      text-align: center;
+      font-weight: 700;
+    }
+    .map-status[hidden] { display: none; }
+    .map-legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 16px;
+      margin: 12px 3px 0;
+      color: var(--muted);
+      font-size: .78rem;
+    }
+    .legend-item { display: inline-flex; align-items: center; gap: 7px; }
+    .legend-dot {
+      width: 11px;
+      height: 11px;
+      display: inline-block;
+      border-radius: 50%;
+      border: 2px solid #fff;
+      background: var(--teal);
+      box-shadow: 0 0 0 1px #0f766e;
+    }
+    .legend-dot.current { background: #2869d2; box-shadow: 0 0 0 1px #2869d2; }
+    .map-footnote { margin: 8px 3px 0; color: #71858a; font-size: .74rem; }
+
+    .nearby-panel h2 { margin-bottom: 4px; }
+    .nearby-help { margin: 0 0 13px; color: var(--muted); font-size: .82rem; }
+    .nearby-list {
+      display: grid;
+      gap: 9px;
+      margin: 0;
+      padding: 0;
+      list-style: none;
+    }
+    .nearby-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+      padding: 11px 10px;
+      border: 1px solid #e1eaea;
+      border-radius: 13px;
+      background: #fbfdfd;
+    }
+    .nearby-rank {
+      width: 29px;
+      height: 29px;
+      display: grid;
+      place-items: center;
+      flex: 0 0 auto;
+      border-radius: 10px;
+      color: #0b625b;
+      background: #e1f2ee;
+      font-weight: 900;
+      font-size: .82rem;
+    }
+    .nearby-item:first-child .nearby-rank { color: #fff; background: var(--teal); }
+    .nearby-info { min-width: 0; flex: 1; }
+    .nearby-name {
+      margin: 0;
+      color: var(--ink);
+      font-size: .88rem;
+      font-weight: 800;
+      line-height: 1.4;
+      overflow-wrap: anywhere;
+    }
+    .nearby-meta { margin: 3px 0 0; color: var(--muted); font-size: .75rem; }
+    .nearby-item .route-button { min-height: 34px; padding: 5px 9px; font-size: .77rem; }
+    .nearby-empty {
+      padding: 14px 12px;
+      border: 1px dashed #c9d8d9;
+      border-radius: 12px;
+      color: var(--muted);
+      background: #f8fbfb;
+      font-size: .86rem;
+    }
+
+    .data-details {
+      margin-top: 18px;
+      padding: 15px 18px;
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      background: rgba(255,255,255,.82);
+      color: var(--muted);
+      font-size: .82rem;
+    }
+    .data-details summary { color: var(--ink); cursor: pointer; font-weight: 800; }
+    .data-details p { margin: 10px 0 0; }
+    .app-footer {
+      margin-top: 16px;
+      color: #71858a;
+      font-size: .76rem;
+      text-align: center;
+    }
+
+    .leaflet-popup-content { font-family: inherit; line-height: 1.55; }
+    .popup-title { display: block; margin-bottom: 4px; color: var(--ink); font-weight: 800; }
+    .popup-type, .popup-distance { margin: 0 0 4px; color: var(--muted); font-size: .8rem; }
+    .popup-route { display: inline-flex; margin-top: 5px; color: #0b625b; font-weight: 800; }
+
+    @media (max-width: 820px) {
+      .top-grid, .content-grid { grid-template-columns: 1fr; }
+      .content-grid { gap: 14px; }
+      #map { height: 340px; }
+    }
+
+    @media (max-width: 520px) {
+      .topbar { padding: 17px 16px; }
+      .container { padding: 16px 13px 30px; }
+      .brand-mark { width: 42px; height: 42px; }
+      .brand-copy h1 { font-size: 1.24rem; }
+      .panel { padding: 17px; border-radius: 17px; }
+      .warning { padding: 13px; gap: 10px; }
+      .warning p { font-size: .85rem; }
+      .nearest-result { padding: 14px; }
+      .distance-block, .nearest-action { margin-left: 0; }
+      .map-panel { padding: 13px; }
+      .map-title-row { align-items: flex-start; flex-direction: column; gap: 2px; }
+      #map { height: 300px; }
+      .nearby-item { gap: 8px; padding: 9px 8px; }
+      .nearby-item .route-button { padding: 4px 7px; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 3 20 7v5c0 5-3.4 8-8 9-4.6-1-8-4-8-9V7l8-4Z"></path>
+          <path d="m8.5 12.3 2.2 2.2 4.8-5"></path>
+        </svg>
+      </div>
+      <div class="brand-copy">
+        <p>EVACUATION GUIDE</p>
+        <h1>避難先ナビ</h1>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="warning" aria-label="安全上の注意">
+      <div class="warning-icon" aria-hidden="true">!</div>
+      <div>
+        <strong>緊急時の安全を最優先してください</strong>
+        <p>このアプリは登録施設から候補を案内するもので、地震・津波の発生情報や避難指示は配信しません。自治体・消防・警察・現地の案内を優先してください。津波の際は検索に時間をかけず、直ちに高台など安全な場所へ避難してください。</p>
+      </div>
+    </section>
+
+    <div class="top-grid">
+      <section class="panel controls-panel" aria-labelledby="controls-heading">
+        <p class="section-kicker">SEARCH</p>
+        <h2 id="controls-heading">災害区分を選んで現在地を取得</h2>
+        <p class="field-label">避難したい災害</p>
+        <div class="segmented" role="group" aria-label="災害区分">
+          <button class="hazard-button" type="button" data-hazard="earthquake" aria-pressed="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M3 12h4l2-6 4 12 2-6h6"></path>
+              <path d="M5 4 3 6M19 18l2 2"></path>
+            </svg>
+            地震
+          </button>
+          <button class="hazard-button" type="button" data-hazard="tsunami" aria-pressed="false">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M3 8c2.2 0 2.2-2 4.4-2s2.2 2 4.4 2 2.2-2 4.4-2 2.2 2 4.4 2"></path>
+              <path d="M3 13c2.2 0 2.2-2 4.4-2s2.2 2 4.4 2 2.2-2 4.4-2 2.2 2 4.4 2"></path>
+              <path d="M3 18c2.2 0 2.2-2 4.4-2s2.2 2 4.4 2 2.2-2 4.4-2 2.2 2 4.4 2"></path>
+            </svg>
+            津波
+          </button>
+        </div>
+        <p class="count-line" id="facility-count">対応施設を確認中…</p>
+        <button class="locate-button" id="locate-button" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="7"></circle>
+            <circle cx="12" cy="12" r="2.2"></circle>
+            <path d="M12 2v3M12 19v3M2 12h3M19 12h3"></path>
+          </svg>
+          現在地を取得する
+        </button>
+        <p class="location-status" id="location-status" role="status" aria-live="polite">現在地を取得すると、対応施設を近い順に案内します。</p>
+      </section>
+
+      <section class="panel nearest-panel" aria-labelledby="nearest-heading">
+        <div class="panel-heading">
+          <div>
+            <p class="section-kicker">NEAREST</p>
+            <h2 id="nearest-heading">最寄りの避難場所</h2>
+          </div>
+          <span class="hazard-badge" id="hazard-badge" data-hazard="earthquake">地震</span>
+        </div>
+        <div class="nearest-result" id="nearest-result" aria-live="polite"></div>
+      </section>
+    </div>
+
+    <div class="content-grid">
+      <section class="panel map-panel" aria-labelledby="map-heading">
+        <div class="map-title-row">
+          <h2 id="map-heading">施設マップ</h2>
+          <p>対応施設と現在地を表示</p>
+        </div>
+        <div class="map-frame">
+          <div id="map" aria-label="対応する避難場所と現在地の地図"></div>
+          <div class="map-status" id="map-status" role="status">地図を読み込み中です。施設リストはそのまま利用できます。</div>
+        </div>
+        <div class="map-legend" aria-label="地図の凡例">
+          <span class="legend-item"><span class="legend-dot" aria-hidden="true"></span>対応する避難場所</span>
+          <span class="legend-item"><span class="legend-dot current" aria-hidden="true"></span>現在地</span>
+        </div>
+        <p class="map-footnote">背景地図はOpenStreetMapを使用します。地図表示にはインターネット接続が必要です。</p>
+      </section>
+
+      <aside class="panel nearby-panel" aria-labelledby="nearby-heading">
+        <p class="section-kicker">NEARBY</p>
+        <h2 id="nearby-heading">近い順の候補</h2>
+        <p class="nearby-help" id="nearby-help">現在地を取得すると、対応施設を近い順に表示します。</p>
+        <ol class="nearby-list" id="nearby-list"></ol>
+      </aside>
+    </div>
+
+    <details class="data-details">
+      <summary>データ・距離・プライバシーについて</summary>
+      <p>添付の「earthquake_tsunami.csv」224施設をアプリ内に収録しています。災害区分の欄が「○」の施設だけを検索対象にし、「－」および空欄は対象外です（地震 134施設、津波 179施設）。</p>
+      <p>最寄り判定は現在地から施設までの直線距離です。徒歩ルートはGoogle Mapsで開きますが、災害時に道路が通行できることを保証するものではありません。現在地がデータ対象地域外の場合、表示される施設が遠いことがあります。</p>
+      <p>位置情報はブラウザー内で距離計算に使い、アプリ側には保存しません。徒歩ルートを開くと、現在地と目的地の座標がGoogle Mapsへ渡ります。地図タイルの読み込み時には表示範囲がOpenStreetMap側に伝わります。</p>
+      <p>CSVの備考：避難所開設後に耳川が洪水の恐れが高まった場合、施設の上階等へ避難スペースを変更する場合があります。</p>
+    </details>
+
+    <footer class="app-footer">
+      表示内容は登録データに基づく参考情報です。最新の避難情報・現地の状況を必ず確認してください。
+    </footer>
+  </main>
+
+  <script>
+    "use strict";
+
+    const FACILITIES = [{"id":1,"lat":32.429088,"lng":131.624016,"type":"津波避難場所","name":"富高小学校グラウンド","earthquake":true,"tsunami":true},{"id":2,"lat":32.430454,"lng":131.622414,"type":"津波避難場所","name":"古城ケ鼻慰霊塔広場","earthquake":true,"tsunami":true},{"id":3,"lat":32.426259,"lng":131.622366,"type":"津波避難場所","name":"若宮近隣公園","earthquake":true,"tsunami":true},{"id":4,"lat":32.424218,"lng":131.615239,"type":"津波避難場所","name":"富高学園グリーンスクールグラウンド","earthquake":true,"tsunami":true},{"id":5,"lat":32.43419189,"lng":131.6081713,"type":"津波避難場所","name":"富高保育園園庭","earthquake":true,"tsunami":true},{"id":6,"lat":32.417998,"lng":131.601779,"type":"津波避難場所","name":"塩見小学校グラウンド","earthquake":true,"tsunami":true},{"id":7,"lat":32.413839,"lng":131.602871,"type":"津波避難場所","name":"塩見農村公園","earthquake":true,"tsunami":true},{"id":8,"lat":32.414027,"lng":131.644068,"type":"津波避難場所","name":"櫛の山公園","earthquake":true,"tsunami":true},{"id":9,"lat":32.417821,"lng":131.642857,"type":"津波避難場所","name":"本善寺境内","earthquake":true,"tsunami":true},{"id":10,"lat":32.420172,"lng":131.654756,"type":"津波避難場所","name":"旧第一糖業社宅前広場","earthquake":true,"tsunami":true},{"id":11,"lat":32.410836,"lng":131.64758,"type":"津波避難場所","name":"大御神社上","earthquake":true,"tsunami":true},{"id":12,"lat":32.431414,"lng":131.653731,"type":"津波避難場所","name":"幡浦公園","earthquake":true,"tsunami":true},{"id":13,"lat":32.430765,"lng":131.65553,"type":"津波避難場所","name":"幡浦・愛宕神社境内","earthquake":true,"tsunami":true},{"id":14,"lat":32.445206,"lng":131.635736,"type":"津波避難場所","name":"大王谷運動公園陸上競技場","earthquake":true,"tsunami":true},{"id":15,"lat":32.443518,"lng":131.637045,"type":"津波避難場所","name":"大王谷運動公園野球場","earthquake":true,"tsunami":true},{"id":16,"lat":32.438362,"lng":131.635054,"type":"津波避難場所","name":"大王谷学園初等部グラウンド","earthquake":true,"tsunami":true},{"id":17,"lat":32.43835793,"lng":131.6327709,"type":"津波避難場所","name":"大王谷学園中等部グラウンド","earthquake":true,"tsunami":true},{"id":18,"lat":32.434265,"lng":131.631777,"type":"津波避難場所","name":"亀崎近隣公園","earthquake":true,"tsunami":true},{"id":19,"lat":32.421838,"lng":131.67354,"type":"津波避難場所","name":"御鉾ケ浦公園","earthquake":true,"tsunami":true},{"id":20,"lat":32.428122,"lng":131.670249,"type":"津波避難場所","name":"朝日公園","earthquake":true,"tsunami":true},{"id":21,"lat":32.425938,"lng":131.667253,"type":"津波避難場所","name":"鉾島神社境内","earthquake":true,"tsunami":true},{"id":22,"lat":32.42625,"lng":131.665639,"type":"津波避難場所","name":"観音寺境内","earthquake":true,"tsunami":true},{"id":23,"lat":32.425766,"lng":131.663763,"type":"津波避難場所","name":"八坂神社境内","earthquake":true,"tsunami":true},{"id":24,"lat":32.425334,"lng":131.66232,"type":"津波避難場所","name":"官軍墓地駐車場","earthquake":true,"tsunami":true},{"id":25,"lat":32.423446,"lng":131.658855,"type":"津波避難場所","name":"細島小学校上車回転場","earthquake":true,"tsunami":true},{"id":26,"lat":32.422608,"lng":131.655871,"type":"津波避難場所","name":"お大師さん上","earthquake":true,"tsunami":true},{"id":27,"lat":32.411221,"lng":131.61633,"type":"津波避難場所","name":"日向高等学校グラウンド","earthquake":true,"tsunami":true},{"id":28,"lat":32.414677,"lng":131.62453,"type":"津波避難場所","name":"定善寺境内","earthquake":true,"tsunami":true},{"id":29,"lat":32.41301444,"lng":131.6255125,"type":"津波避難場所","name":"本光寺境内","earthquake":true,"tsunami":true},{"id":30,"lat":32.372675,"lng":131.633768,"type":"津波避難場所","name":"平岩小中学校グラウンド","earthquake":true,"tsunami":true},{"id":31,"lat":32.370988,"lng":131.631299,"type":"津波避難場所","name":"旧岩脇中学校グラウンド","earthquake":true,"tsunami":true},{"id":32,"lat":32.37010667,"lng":131.6283039,"type":"津波避難場所","name":"平岩児童遊園","earthquake":true,"tsunami":true},{"id":33,"lat":32.37232,"lng":131.626859,"type":"津波避難場所","name":"平岩農村公園","earthquake":true,"tsunami":true},{"id":34,"lat":32.341986,"lng":131.612501,"type":"津波避難場所","name":"旧幸脇小学校グラウンド","earthquake":true,"tsunami":true},{"id":35,"lat":32.34060528,"lng":131.6198147,"type":"津波避難場所","name":"権現崎公園","earthquake":true,"tsunami":true},{"id":36,"lat":32.349686,"lng":131.594874,"type":"津波避難場所","name":"飯谷農村公園","earthquake":true,"tsunami":true},{"id":37,"lat":32.336384,"lng":131.609294,"type":"津波避難場所","name":"美々津小学校グラウンド","earthquake":true,"tsunami":true},{"id":38,"lat":32.337581,"lng":131.611302,"type":"津波避難場所","name":"美々津児童遊園","earthquake":true,"tsunami":true},{"id":39,"lat":32.319559,"lng":131.585343,"type":"津波避難場所","name":"高松児童遊園","earthquake":true,"tsunami":true},{"id":40,"lat":32.324269,"lng":131.597885,"type":"津波避難場所","name":"JA日向美々津支店敷地","earthquake":true,"tsunami":true},{"id":41,"lat":32.335871,"lng":131.610759,"type":"津波避難場所","name":"美々津・愛宕神社境内","earthquake":true,"tsunami":true},{"id":42,"lat":32.33181833,"lng":131.6071392,"type":"津波避難場所","name":"美々津・忠魂碑","earthquake":true,"tsunami":true},{"id":43,"lat":32.315923,"lng":131.583522,"type":"津波避難場所","name":"寺迫小学校グラウンド","earthquake":true,"tsunami":true},{"id":44,"lat":32.421878,"lng":131.615158,"type":"津波避難場所","name":"日向中学校グラウンド","earthquake":true,"tsunami":true},{"id":45,"lat":32.422699,"lng":131.623926,"type":"指定緊急避難場所","name":"日向市役所芝生広場","earthquake":true,"tsunami":false},{"id":46,"lat":32.423369,"lng":131.624455,"type":"指定緊急避難場所","name":"本町児童遊園","earthquake":true,"tsunami":false},{"id":47,"lat":32.423369,"lng":131.624862,"type":"指定緊急避難場所","name":"富高幼稚園園庭","earthquake":true,"tsunami":true},{"id":48,"lat":32.429088,"lng":131.624016,"type":"指定緊急避難場所","name":"富高小学校グラウンド","earthquake":true,"tsunami":true},{"id":49,"lat":32.430454,"lng":131.622414,"type":"指定緊急避難場所","name":"古城ケ鼻慰霊塔広場","earthquake":true,"tsunami":true},{"id":50,"lat":32.426259,"lng":131.622366,"type":"指定緊急避難場所","name":"若宮近隣公園","earthquake":true,"tsunami":true},{"id":51,"lat":32.424218,"lng":131.615239,"type":"指定緊急避難場所","name":"富高学園グリーンスクールグラウンド","earthquake":true,"tsunami":true},{"id":52,"lat":32.434459,"lng":131.607801,"type":"指定緊急避難場所","name":"富高保育園園庭","earthquake":true,"tsunami":true},{"id":53,"lat":32.417998,"lng":131.601779,"type":"指定緊急避難場所","name":"塩見小学校グラウンド","earthquake":true,"tsunami":true},{"id":54,"lat":32.413839,"lng":131.602871,"type":"指定緊急避難場所","name":"塩見農村公園","earthquake":true,"tsunami":true},{"id":55,"lat":32.424086,"lng":131.633267,"type":"指定緊急避難場所","name":"原町街区公園","earthquake":true,"tsunami":false},{"id":56,"lat":32.421903,"lng":131.633372,"type":"指定緊急避難場所","name":"西前山街区公園","earthquake":true,"tsunami":false},{"id":57,"lat":32.42057,"lng":131.633386,"type":"指定緊急避難場所","name":"新生街区公園","earthquake":true,"tsunami":false},{"id":58,"lat":32.418371,"lng":131.637194,"type":"指定緊急避難場所","name":"富島中学校グラウンド","earthquake":true,"tsunami":false},{"id":59,"lat":32.418047,"lng":131.638498,"type":"指定緊急避難場所","name":"日知屋小学校グラウンド","earthquake":true,"tsunami":false},{"id":60,"lat":32.421945,"lng":131.640663,"type":"指定緊急避難場所","name":"江良近隣公園","earthquake":true,"tsunami":false},{"id":61,"lat":32.422741,"lng":131.629219,"type":"指定緊急避難場所","name":"蛭子街区公園","earthquake":true,"tsunami":false},{"id":62,"lat":32.420573,"lng":131.628985,"type":"指定緊急避難場所","name":"高砂街区公園","earthquake":true,"tsunami":false},{"id":63,"lat":32.414004,"lng":131.644036,"type":"指定緊急避難場所","name":"櫛の山公園","earthquake":true,"tsunami":true},{"id":64,"lat":32.425118,"lng":131.643392,"type":"指定緊急避難場所","name":"日知屋東小学校グラウンド","earthquake":true,"tsunami":false},{"id":65,"lat":32.417821,"lng":131.642857,"type":"指定緊急避難場所","name":"本善寺境内","earthquake":true,"tsunami":true},{"id":66,"lat":32.420172,"lng":131.654756,"type":"指定緊急避難場所","name":"旧第一糖業社宅前広場","earthquake":true,"tsunami":true},{"id":67,"lat":32.410836,"lng":131.64758,"type":"指定緊急避難場所","name":"大御神社上","earthquake":true,"tsunami":true},{"id":68,"lat":32.424461,"lng":131.638343,"type":"指定緊急避難場所","name":"永江街区公園","earthquake":true,"tsunami":false},{"id":69,"lat":32.431414,"lng":131.653731,"type":"指定緊急避難場所","name":"幡浦公園","earthquake":true,"tsunami":true},{"id":70,"lat":32.430765,"lng":131.65553,"type":"指定緊急避難場所","name":"幡浦・愛宕神社境内","earthquake":true,"tsunami":true},{"id":71,"lat":32.445206,"lng":131.635736,"type":"指定緊急避難場所","name":"大王谷運動公園陸上競技場","earthquake":true,"tsunami":true},{"id":72,"lat":32.443518,"lng":131.637045,"type":"指定緊急避難場所","name":"大王谷運動公園野球場","earthquake":true,"tsunami":true},{"id":73,"lat":32.438362,"lng":131.635054,"type":"指定緊急避難場所","name":"大王谷学園初等部グラウンド","earthquake":true,"tsunami":true},{"id":74,"lat":32.43835793,"lng":131.6327709,"type":"指定緊急避難場所","name":"大王谷学園中等部グラウンド","earthquake":true,"tsunami":true},{"id":75,"lat":32.43013,"lng":131.633001,"type":"指定緊急避難場所","name":"向江第１街区公園","earthquake":true,"tsunami":false},{"id":76,"lat":32.427554,"lng":131.633914,"type":"指定緊急避難場所","name":"富島高等学校グラウンド","earthquake":true,"tsunami":false},{"id":77,"lat":32.427148,"lng":131.631508,"type":"指定緊急避難場所","name":"鶴町街区公園","earthquake":true,"tsunami":false},{"id":78,"lat":32.434265,"lng":131.631777,"type":"指定緊急避難場所","name":"亀崎近隣公園","earthquake":true,"tsunami":true},{"id":79,"lat":32.42443183,"lng":131.6594648,"type":"指定緊急避難場所","name":"細島小学校グラウンド","earthquake":true,"tsunami":false},{"id":80,"lat":32.421838,"lng":131.67354,"type":"指定緊急避難場所","name":"御鉾ケ浦公園","earthquake":true,"tsunami":true},{"id":81,"lat":32.428122,"lng":131.670249,"type":"指定緊急避難場所","name":"朝日公園","earthquake":true,"tsunami":true},{"id":82,"lat":32.425938,"lng":131.667253,"type":"指定緊急避難場所","name":"鉾島神社境内","earthquake":true,"tsunami":true},{"id":83,"lat":32.42625,"lng":131.665639,"type":"指定緊急避難場所","name":"観音寺境内","earthquake":true,"tsunami":true},{"id":84,"lat":32.425766,"lng":131.663763,"type":"指定緊急避難場所","name":"八坂神社境内","earthquake":true,"tsunami":true},{"id":85,"lat":32.425334,"lng":131.66232,"type":"指定緊急避難場所","name":"官軍墓地駐車場","earthquake":true,"tsunami":true},{"id":86,"lat":32.423446,"lng":131.658855,"type":"指定緊急避難場所","name":"細島小学校上車回転場","earthquake":true,"tsunami":true},{"id":87,"lat":32.422608,"lng":131.655871,"type":"指定緊急避難場所","name":"お大師さん上","earthquake":true,"tsunami":true},{"id":88,"lat":32.411953,"lng":131.622794,"type":"指定緊急避難場所","name":"財光寺小学校グラウンド","earthquake":true,"tsunami":false},{"id":89,"lat":32.411221,"lng":131.61633,"type":"指定緊急避難場所","name":"日向高等学校グラウンド","earthquake":true,"tsunami":true},{"id":90,"lat":32.405662,"lng":131.617085,"type":"指定緊急避難場所","name":"財光寺中学校グラウンド","earthquake":true,"tsunami":false},{"id":91,"lat":32.410262,"lng":131.628446,"type":"指定緊急避難場所","name":"財光寺児童遊園","earthquake":true,"tsunami":false},{"id":92,"lat":32.414677,"lng":131.62453,"type":"指定緊急避難場所","name":"定善寺境内","earthquake":true,"tsunami":true},{"id":93,"lat":32.41301444,"lng":131.6255142,"type":"指定緊急避難場所","name":"本光寺境内","earthquake":true,"tsunami":true},{"id":94,"lat":32.400399,"lng":131.626617,"type":"指定緊急避難場所","name":"財光寺南小学校グラウンド","earthquake":true,"tsunami":false},{"id":95,"lat":32.39049,"lng":131.624988,"type":"指定緊急避難場所","name":"日向工業高等学校グラウンド","earthquake":true,"tsunami":false},{"id":96,"lat":32.372675,"lng":131.633768,"type":"指定緊急避難場所","name":"平岩小中学校グラウンド","earthquake":true,"tsunami":true},{"id":97,"lat":32.370988,"lng":131.631299,"type":"指定緊急避難場所","name":"旧岩脇中学校グラウンド","earthquake":true,"tsunami":true},{"id":98,"lat":32.37010694,"lng":131.6283042,"type":"指定緊急避難場所","name":"平岩児童遊園","earthquake":true,"tsunami":true},{"id":99,"lat":32.37232,"lng":131.626859,"type":"指定緊急避難場所","name":"平岩農村公園","earthquake":true,"tsunami":true},{"id":100,"lat":32.36575614,"lng":131.5897873,"type":"指定緊急避難場所","name":"旧平岩小学校鵜毛分校グラウンド","earthquake":true,"tsunami":false},{"id":101,"lat":32.341986,"lng":131.612501,"type":"指定緊急避難場所","name":"旧幸脇小学校グラウンド","earthquake":true,"tsunami":true},{"id":102,"lat":32.34060528,"lng":131.6198147,"type":"指定緊急避難場所","name":"権現崎公園","earthquake":true,"tsunami":true},{"id":103,"lat":32.349686,"lng":131.594874,"type":"指定緊急避難場所","name":"飯谷農村公園","earthquake":true,"tsunami":true},{"id":104,"lat":32.336384,"lng":131.609294,"type":"指定緊急避難場所","name":"美々津小学校グラウンド","earthquake":true,"tsunami":true},{"id":105,"lat":32.337581,"lng":131.611302,"type":"指定緊急避難場所","name":"美々津児童遊園","earthquake":true,"tsunami":true},{"id":106,"lat":32.319559,"lng":131.585343,"type":"指定緊急避難場所","name":"高松児童遊園","earthquake":true,"tsunami":true},{"id":107,"lat":32.324269,"lng":131.597885,"type":"指定緊急避難場所","name":"JA日向美々津支店敷地","earthquake":true,"tsunami":true},{"id":108,"lat":32.335871,"lng":131.610759,"type":"指定緊急避難場所","name":"美々津・愛宕神社境内","earthquake":true,"tsunami":true},{"id":109,"lat":32.33181722,"lng":131.6071392,"type":"指定緊急避難場所","name":"美々津・忠魂碑","earthquake":true,"tsunami":true},{"id":110,"lat":32.33904093,"lng":131.5561345,"type":"指定緊急避難場所","name":"旧美々津小学校田の原分校グラウンド","earthquake":true,"tsunami":false},{"id":111,"lat":32.32748424,"lng":131.6041227,"type":"指定緊急避難場所","name":"美々津中学校グラウンド","earthquake":true,"tsunami":false},{"id":112,"lat":32.315923,"lng":131.583522,"type":"指定緊急避難場所","name":"寺迫小学校グラウンド","earthquake":true,"tsunami":true},{"id":113,"lat":32.317257,"lng":131.561219,"type":"指定緊急避難場所","name":"吉牟田コミュニティセンター敷地","earthquake":true,"tsunami":false},{"id":114,"lat":32.322499,"lng":131.547322,"type":"指定緊急避難場所","name":"庭田グラウンド","earthquake":true,"tsunami":false},{"id":115,"lat":32.40101528,"lng":131.5593642,"type":"指定緊急避難場所","name":"出口地区集落センター敷地","earthquake":true,"tsunami":false},{"id":116,"lat":32.378648,"lng":131.552651,"type":"指定緊急避難場所","name":"旧福瀬小学校グラウンド","earthquake":true,"tsunami":false},{"id":117,"lat":32.39652444,"lng":131.5506486,"type":"指定緊急避難場所","name":"中野原第２地区営農研修施設敷地","earthquake":true,"tsunami":false},{"id":118,"lat":32.39266,"lng":131.530766,"type":"指定緊急避難場所","name":"東郷グラウンド","earthquake":true,"tsunami":false},{"id":119,"lat":32.380712,"lng":131.515937,"type":"指定緊急避難場所","name":"羽坂地区生活改善センター敷地","earthquake":true,"tsunami":false},{"id":120,"lat":32.39006,"lng":131.521878,"type":"指定緊急避難場所","name":"成願寺境内","earthquake":true,"tsunami":false},{"id":121,"lat":32.392672,"lng":131.515061,"type":"指定緊急避難場所","name":"東郷学園若竹分校グラウンド","earthquake":true,"tsunami":false},{"id":122,"lat":32.392332,"lng":131.519321,"type":"指定緊急避難場所","name":"東郷学園グラウンド","earthquake":true,"tsunami":false},{"id":123,"lat":32.414863,"lng":131.518103,"type":"指定緊急避難場所","name":"迫野内区公民館敷地","earthquake":true,"tsunami":false},{"id":124,"lat":32.406759,"lng":131.501504,"type":"指定緊急避難場所","name":"八重原区公民館敷地","earthquake":true,"tsunami":false},{"id":125,"lat":32.38341278,"lng":131.505115,"type":"指定緊急避難場所","name":"田野区コミュニティセンター敷地","earthquake":true,"tsunami":false},{"id":126,"lat":32.380059,"lng":131.501827,"type":"指定緊急避難場所","name":"田野区公民館敷地","earthquake":true,"tsunami":false},{"id":127,"lat":32.384269,"lng":131.48727,"type":"指定緊急避難場所","name":"稲葉野地区多目的集会施設敷地","earthquake":true,"tsunami":false},{"id":128,"lat":32.36464,"lng":131.48698,"type":"指定緊急避難場所","name":"仲深区公民館敷地","earthquake":true,"tsunami":false},{"id":129,"lat":32.3633833,"lng":131.4637968,"type":"指定緊急避難場所","name":"旧坪谷中学校グラウンド","earthquake":true,"tsunami":false},{"id":130,"lat":32.361485,"lng":131.462466,"type":"指定緊急避難場所","name":"牧水公園ふるさとの家広場","earthquake":true,"tsunami":false},{"id":131,"lat":32.363483,"lng":131.450949,"type":"指定緊急避難場所","name":"坪谷小学校グラウンド","earthquake":true,"tsunami":false},{"id":132,"lat":32.348892,"lng":131.388493,"type":"指定緊急避難場所","name":"旧越表小学校グラウンド","earthquake":true,"tsunami":false},{"id":133,"lat":32.343235,"lng":131.364535,"type":"指定緊急避難場所","name":"下渡川地区集会施設敷地","earthquake":true,"tsunami":false},{"id":134,"lat":32.421878,"lng":131.615158,"type":"指定緊急避難場所","name":"日向中学校グラウンド","earthquake":true,"tsunami":true},{"id":135,"lat":32.428734,"lng":131.622911,"type":"指定避難所","name":"富高小学校","earthquake":false,"tsunami":true},{"id":136,"lat":32.430235,"lng":131.623378,"type":"指定避難所","name":"上町保育所","earthquake":false,"tsunami":true},{"id":137,"lat":32.434282,"lng":131.608114,"type":"指定避難所","name":"富高保育園","earthquake":false,"tsunami":true},{"id":138,"lat":32.432724,"lng":131.611244,"type":"指定避難所","name":"八幡神社","earthquake":false,"tsunami":true},{"id":139,"lat":32.4362375,"lng":131.6087433,"type":"指定避難所","name":"本谷営農研修センター","earthquake":false,"tsunami":true},{"id":140,"lat":32.43497444,"lng":131.6027142,"type":"指定避難所","name":"西川内営農研修センター","earthquake":false,"tsunami":true},{"id":141,"lat":32.432388,"lng":131.622481,"type":"指定避難所","name":"花ヶ丘公民館","earthquake":false,"tsunami":true},{"id":142,"lat":32.4187789,"lng":131.6017536,"type":"指定避難所","name":"塩見小学校","earthquake":false,"tsunami":true},{"id":143,"lat":32.41359,"lng":131.603258,"type":"指定避難所","name":"農村交流館","earthquake":false,"tsunami":true},{"id":144,"lat":32.416446,"lng":131.591039,"type":"指定避難所","name":"奥野集落センター","earthquake":false,"tsunami":true},{"id":145,"lat":32.4078539,"lng":131.5875313,"type":"指定避難所","name":"永田集落センター","earthquake":false,"tsunami":true},{"id":146,"lat":32.4378319,"lng":131.633976,"type":"指定避難所","name":"大王谷学園初等部","earthquake":false,"tsunami":true},{"id":147,"lat":32.43936975,"lng":131.6318196,"type":"指定避難所","name":"大王谷学園中等部","earthquake":false,"tsunami":true},{"id":148,"lat":32.4395604,"lng":131.6241242,"type":"指定避難所","name":"日向台不動寺公民館","earthquake":false,"tsunami":true},{"id":149,"lat":32.42744611,"lng":131.6694703,"type":"指定避難所","name":"細島東部まちづくり事務所","earthquake":false,"tsunami":true},{"id":150,"lat":32.426339,"lng":131.668349,"type":"指定避難所","name":"細島東部まちづくり第2事務所","earthquake":false,"tsunami":true},{"id":151,"lat":32.4120453,"lng":131.6147208,"type":"指定避難所","name":"日向高等学校","earthquake":false,"tsunami":true},{"id":152,"lat":32.406607,"lng":131.615759,"type":"指定避難所","name":"財光寺中学校","earthquake":false,"tsunami":true},{"id":153,"lat":32.373571,"lng":131.633364,"type":"指定避難所","name":"平岩小中学校","earthquake":false,"tsunami":true},{"id":154,"lat":32.369777,"lng":131.628045,"type":"指定避難所","name":"南日向公民館","earthquake":false,"tsunami":true},{"id":155,"lat":32.364056,"lng":131.620841,"type":"指定避難所","name":"金ヶ浜地区集落センター","earthquake":false,"tsunami":true},{"id":156,"lat":32.359708,"lng":131.605325,"type":"指定避難所","name":"籾木集落センター","earthquake":false,"tsunami":true},{"id":157,"lat":32.36540889,"lng":131.5901111,"type":"指定避難所","name":"旧平岩小学校鵜毛分校","earthquake":false,"tsunami":true},{"id":158,"lat":32.342425,"lng":131.612136,"type":"指定避難所","name":"旧幸脇小学校体育館","earthquake":false,"tsunami":true},{"id":159,"lat":32.343204,"lng":131.622326,"type":"指定避難所","name":"遠見公民館","earthquake":false,"tsunami":true},{"id":160,"lat":32.33700667,"lng":131.6097064,"type":"指定避難所","name":"美々津小学校","earthquake":false,"tsunami":true},{"id":161,"lat":32.337395,"lng":131.6111386,"type":"指定避難所","name":"美々津公民館","earthquake":false,"tsunami":true},{"id":162,"lat":32.32477278,"lng":131.5901386,"type":"指定避難所","name":"落鹿公民館","earthquake":false,"tsunami":true},{"id":163,"lat":32.316397,"lng":131.590369,"type":"指定避難所","name":"高松公民館","earthquake":false,"tsunami":true},{"id":164,"lat":32.308555,"lng":131.588174,"type":"指定避難所","name":"宮ノ下地区構造改善センター","earthquake":false,"tsunami":true},{"id":165,"lat":32.31582917,"lng":131.5825656,"type":"指定避難所","name":"寺迫小学校","earthquake":false,"tsunami":true},{"id":166,"lat":32.31624,"lng":131.583752,"type":"指定避難所","name":"寺迫国民体育館（寺迫小学校体育館）","earthquake":false,"tsunami":true},{"id":167,"lat":32.338905,"lng":131.555347,"type":"指定避難所","name":"旧美々津小学校田の原分校","earthquake":false,"tsunami":true},{"id":168,"lat":32.32436667,"lng":131.5489628,"type":"指定避難所","name":"庭田公民館","earthquake":false,"tsunami":true},{"id":169,"lat":32.31735472,"lng":131.5610842,"type":"指定避難所","name":"吉牟田地区コミュニティセンター","earthquake":false,"tsunami":true},{"id":170,"lat":32.37913,"lng":131.552158,"type":"指定避難所","name":"旧福瀬小学校体育館","earthquake":false,"tsunami":true},{"id":171,"lat":32.379642,"lng":131.552915,"type":"指定避難所","name":"福瀬公民館","earthquake":false,"tsunami":true},{"id":172,"lat":32.39670611,"lng":131.5506567,"type":"指定避難所","name":"中野原第2地区営農研修施設","earthquake":false,"tsunami":true},{"id":173,"lat":32.394072,"lng":131.531195,"type":"指定避難所","name":"東郷地区総合福祉センター","earthquake":false,"tsunami":true},{"id":174,"lat":32.391982,"lng":131.530319,"type":"指定避難所","name":"東郷体育館","earthquake":false,"tsunami":true},{"id":175,"lat":32.390949,"lng":131.529767,"type":"指定避難所","name":"東郷地区文化センター","earthquake":false,"tsunami":true},{"id":176,"lat":32.391743,"lng":131.518733,"type":"指定避難所","name":"東郷学園　","earthquake":false,"tsunami":true},{"id":177,"lat":32.392177,"lng":131.511454,"type":"指定避難所","name":"鶴野内区公民館","earthquake":false,"tsunami":true},{"id":178,"lat":32.39674056,"lng":131.5050881,"type":"指定避難所","name":"大工野地区集落センター","earthquake":false,"tsunami":true},{"id":179,"lat":32.414903,"lng":131.518274,"type":"指定避難所","name":"迫野内区公民館","earthquake":false,"tsunami":true},{"id":180,"lat":32.4242425,"lng":131.5126839,"type":"指定避難所","name":"東上地区コミュニティセンター","earthquake":false,"tsunami":true},{"id":181,"lat":32.406729,"lng":131.50159,"type":"指定避難所","name":"八重原区公民館","earthquake":false,"tsunami":true},{"id":182,"lat":32.383188,"lng":131.505035,"type":"指定避難所","name":"田野区コミュニティセンター","earthquake":false,"tsunami":true},{"id":183,"lat":32.379868,"lng":131.501728,"type":"指定避難所","name":"田野区公民館","earthquake":false,"tsunami":true},{"id":184,"lat":32.384219,"lng":131.487366,"type":"指定避難所","name":"稲葉野地区多目的集会施設","earthquake":false,"tsunami":true},{"id":185,"lat":32.364564,"lng":131.487103,"type":"指定避難所","name":"仲深区公民館","earthquake":false,"tsunami":true},{"id":186,"lat":32.361044,"lng":131.4626,"type":"指定避難所","name":"牧水公園ふるさとの家","earthquake":false,"tsunami":true},{"id":187,"lat":32.3636163,"lng":131.4516034,"type":"指定避難所","name":"坪谷小学校","earthquake":false,"tsunami":true},{"id":188,"lat":32.363344,"lng":131.451317,"type":"指定避難所","name":"坪谷区公民館","earthquake":false,"tsunami":true},{"id":189,"lat":32.348473,"lng":131.387119,"type":"指定避難所","name":"越表区公民館","earthquake":false,"tsunami":true},{"id":190,"lat":32.348657,"lng":131.38665,"type":"指定避難所","name":"越表地区体育館","earthquake":false,"tsunami":true},{"id":191,"lat":32.343299,"lng":131.364351,"type":"指定避難所","name":"下渡川地区集会施設","earthquake":false,"tsunami":true},{"id":192,"lat":32.421799,"lng":131.616582,"type":"指定避難所","name":"日向中学校","earthquake":false,"tsunami":true},{"id":193,"lat":32.42065024,"lng":131.617643,"type":"福祉避難所","name":"特別養護老人ホーム　永寿園","earthquake":false,"tsunami":true},{"id":194,"lat":32.41072193,"lng":131.5947023,"type":"福祉避難所","name":"介護老人保健施設　慶穣塾","earthquake":false,"tsunami":true},{"id":195,"lat":32.41444681,"lng":131.5871258,"type":"福祉避難所","name":"障がい者支援施設　しおみの里","earthquake":false,"tsunami":true},{"id":196,"lat":32.41552413,"lng":131.6560994,"type":"福祉避難所","name":"特別養護老人ホーム　伊勢の郷","earthquake":false,"tsunami":true},{"id":197,"lat":32.33254,"lng":131.5972397,"type":"福祉避難所","name":"特別養護老人ホーム　立縫の里","earthquake":false,"tsunami":true},{"id":198,"lat":32.3942522,"lng":131.5321152,"type":"福祉避難所","name":"特別養護老人ホーム　牧水園","earthquake":false,"tsunami":true},{"id":199,"lat":32.40805158,"lng":131.6018291,"type":"福祉避難所","name":"宮崎県立日向ひまわり支援学校","earthquake":false,"tsunami":true},{"id":200,"lat":32.417665,"lng":131.616232,"type":"津波避難場所","name":"石櫃山","earthquake":false,"tsunami":true},{"id":201,"lat":32.419793,"lng":131.599093,"type":"津波避難場所","name":"学校給食センター敷地","earthquake":false,"tsunami":true},{"id":202,"lat":32.435645,"lng":131.656595,"type":"津波避難場所","name":"旭化成社有地","earthquake":false,"tsunami":true},{"id":203,"lat":32.418692,"lng":131.641569,"type":"津波避難場所","name":"日知屋公民館前","earthquake":false,"tsunami":true},{"id":204,"lat":32.415895,"lng":131.646254,"type":"津波避難場所","name":"櫛の山東（今別府）","earthquake":false,"tsunami":true},{"id":205,"lat":32.419969,"lng":131.647572,"type":"津波避難場所","name":"堀一方避難タワー","earthquake":false,"tsunami":true},{"id":206,"lat":32.43349,"lng":131.658203,"type":"津波避難場所","name":"牧島山","earthquake":false,"tsunami":true},{"id":207,"lat":32.42762667,"lng":131.6424744,"type":"津波避難場所","name":"永江避難タワー","earthquake":false,"tsunami":true},{"id":208,"lat":32.422035,"lng":131.644347,"type":"津波避難場所","name":"曽根避難タワー","earthquake":false,"tsunami":true},{"id":209,"lat":32.426008,"lng":131.666766,"type":"津波避難場所","name":"常夜灯","earthquake":false,"tsunami":true},{"id":210,"lat":32.425624,"lng":131.664781,"type":"津波避難場所","name":"妙国寺境内","earthquake":false,"tsunami":true},{"id":211,"lat":32.423951,"lng":131.663755,"type":"津波避難場所","name":"桜ヶ丘公園","earthquake":false,"tsunami":true},{"id":212,"lat":32.4057592,"lng":131.6161745,"type":"津波避難場所","name":"財光寺中学校校舎周辺敷地","earthquake":false,"tsunami":true},{"id":213,"lat":32.415569,"lng":131.634873,"type":"津波避難場所","name":"長江避難タワー","earthquake":false,"tsunami":true},{"id":214,"lat":32.412525,"lng":131.635202,"type":"津波避難場所","name":"往還１号避難タワー","earthquake":false,"tsunami":true},{"id":215,"lat":32.40895687,"lng":131.6305769,"type":"津波避難場所","name":"往還2号避難タワー","earthquake":false,"tsunami":true},{"id":216,"lat":32.40512417,"lng":131.6220342,"type":"津波避難場所","name":"松原避難山","earthquake":false,"tsunami":true},{"id":217,"lat":32.404544,"lng":131.629198,"type":"津波避難場所","name":"切島山2区避難タワー","earthquake":false,"tsunami":true},{"id":218,"lat":32.401066,"lng":131.633894,"type":"津波避難場所","name":"切島山2区避難山","earthquake":false,"tsunami":true},{"id":219,"lat":32.4004246,"lng":131.6158285,"type":"津波避難場所","name":"日向インターチェンジ西側高速道路用地","earthquake":false,"tsunami":true},{"id":220,"lat":32.391808,"lng":131.622422,"type":"津波避難場所","name":"日向工業高等学校西側高速道路法面（北）","earthquake":false,"tsunami":true},{"id":221,"lat":32.3895793,"lng":131.6226793,"type":"津波避難場所","name":"日向工業高等学校西側高速道路法面（南）","earthquake":false,"tsunami":true},{"id":222,"lat":32.38914194,"lng":131.62846,"type":"津波避難場所","name":"美砂避難タワー","earthquake":false,"tsunami":true},{"id":223,"lat":32.387484,"lng":131.626754,"type":"津波避難場所","name":"土々呂毛採石場","earthquake":false,"tsunami":true},{"id":224,"lat":32.37706917,"lng":131.6256378,"type":"津波避難場所","name":"平岩・愛宕神社境内","earthquake":false,"tsunami":true}];
+    const HAZARD_LABELS = { earthquake: "地震", tsunami: "津波" };
+    const DEFAULT_CENTER = [
+      FACILITIES.reduce((sum, item) => sum + item.lat, 0) / FACILITIES.length,
+      FACILITIES.reduce((sum, item) => sum + item.lng, 0) / FACILITIES.length
+    ];
+
+    let selectedHazard = "earthquake";
+    let currentLocation = null;
+    let map = null;
+    let shelterLayer = null;
+    let userLayer = null;
+
+    const facilityCount = document.getElementById("facility-count");
+    const nearestResult = document.getElementById("nearest-result");
+    const hazardBadge = document.getElementById("hazard-badge");
+    const locationStatus = document.getElementById("location-status");
+    const locateButton = document.getElementById("locate-button");
+    const nearbyList = document.getElementById("nearby-list");
+    const nearbyHelp = document.getElementById("nearby-help");
+    const mapStatus = document.getElementById("map-status");
+
+    function eligibleFacilities() {
+      return FACILITIES.filter((item) => item[selectedHazard] === true);
+    }
+
+    function distanceKm(from, to) {
+      const radians = (degrees) => degrees * Math.PI / 180;
+      const lat1 = radians(from.lat);
+      const lat2 = radians(to.lat);
+      const deltaLat = radians(to.lat - from.lat);
+      const deltaLng = radians(to.lng - from.lng);
+      const a = Math.sin(deltaLat / 2) ** 2
+        + Math.cos(lat1) * Math.cos(lat2) * Math.sin(deltaLng / 2) ** 2;
+      const clamped = Math.min(1, Math.max(0, a));
+      return 6371.0088 * 2 * Math.atan2(Math.sqrt(clamped), Math.sqrt(1 - clamped));
+    }
+
+    function formatDistance(km) {
+      if (km < 1) {
+        return `${Math.round(km * 1000)} m`;
+      }
+      return `${new Intl.NumberFormat("ja-JP", {
+        minimumFractionDigits: 1,
+        maximumFractionDigits: 1
+      }).format(km)} km`;
+    }
+
+    function makeRouteUrl(site) {
+      const params = new URLSearchParams();
+      params.set("api", "1");
+      if (currentLocation) {
+        params.set("origin", `${currentLocation.lat},${currentLocation.lng}`);
+      }
+      params.set("destination", `${site.lat},${site.lng}`);
+      params.set("travelmode", "walking");
+      return `https://www.google.com/maps/dir/?${params.toString()}`;
+    }
+
+    function makeRouteLink(site, label, className) {
+      const link = document.createElement("a");
+      link.className = className || "route-button";
+      link.href = makeRouteUrl(site);
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      link.textContent = label;
+      link.setAttribute("aria-label", `${site.name}への徒歩ルートをGoogle Mapsで開く`);
+      return link;
+    }
+
+    function renderNearest(nearest) {
+      nearestResult.replaceChildren();
+
+      if (!currentLocation) {
+        const empty = document.createElement("div");
+        empty.className = "empty-state";
+        const icon = document.createElement("div");
+        icon.className = "empty-icon";
+        icon.setAttribute("aria-hidden", "true");
+        icon.textContent = "◎";
+        const message = document.createElement("p");
+        message.textContent = "「現在地を取得する」を押すと、この災害に対応する最寄りの避難場所を表示します。";
+        empty.append(icon, message);
+        nearestResult.appendChild(empty);
+        return;
+      }
+
+      if (!nearest) {
+        const message = document.createElement("p");
+        message.className = "nearby-empty";
+        message.textContent = "選択した災害区分に対応する施設が登録されていません。自治体の避難情報を確認してください。";
+        nearestResult.appendChild(message);
+        return;
+      }
+
+      const main = document.createElement("div");
+      main.className = "nearest-main";
+
+      const icon = document.createElement("div");
+      icon.className = "nearest-icon";
+      icon.setAttribute("aria-hidden", "true");
+      icon.textContent = "1";
+
+      const copy = document.createElement("div");
+      copy.className = "nearest-copy";
+
+      const name = document.createElement("h3");
+      name.className = "nearest-name";
+      name.textContent = nearest.name;
+
+      const type = document.createElement("p");
+      type.className = "nearest-type";
+      type.textContent = nearest.type || "避難場所";
+
+      copy.append(name, type);
+      main.append(icon, copy);
+      nearestResult.appendChild(main);
+
+      const distanceBlock = document.createElement("div");
+      distanceBlock.className = "distance-block";
+      const caption = document.createElement("span");
+      caption.className = "distance-caption";
+      caption.textContent = "現在地からの直線距離";
+      const value = document.createElement("strong");
+      value.className = "distance-value";
+      value.textContent = `約 ${formatDistance(nearest.distanceKm)}`;
+      distanceBlock.append(caption, value);
+      nearestResult.appendChild(distanceBlock);
+
+      const action = document.createElement("div");
+      action.className = "nearest-action";
+      action.appendChild(makeRouteLink(nearest, "徒歩ルートを開く ↗", "route-button"));
+      nearestResult.appendChild(action);
+    }
+
+    function renderNearby(ranked) {
+      nearbyList.replaceChildren();
+
+      if (!currentLocation) {
+        nearbyHelp.textContent = "現在地を取得すると、対応施設を近い順に表示します。";
+        const item = document.createElement("li");
+        item.className = "nearby-empty";
+        item.textContent = "現在地の取得後、候補を最大5件表示します。";
+        nearbyList.appendChild(item);
+        return;
+      }
+
+      if (ranked.length === 0) {
+        nearbyHelp.textContent = "この区分に該当する登録施設はありません。";
+        const item = document.createElement("li");
+        item.className = "nearby-empty";
+        item.textContent = "自治体の避難情報を確認してください。";
+        nearbyList.appendChild(item);
+        return;
+      }
+
+      nearbyHelp.textContent = "直線距離の近い順に最大5件を表示します。";
+      ranked.slice(0, 5).forEach((site, index) => {
+        const item = document.createElement("li");
+        item.className = "nearby-item";
+
+        const rank = document.createElement("span");
+        rank.className = "nearby-rank";
+        rank.textContent = String(index + 1);
+        rank.setAttribute("aria-label", `候補 ${index + 1}位`);
+
+        const info = document.createElement("div");
+        info.className = "nearby-info";
+        const name = document.createElement("p");
+        name.className = "nearby-name";
+        name.textContent = site.name;
+        const meta = document.createElement("p");
+        meta.className = "nearby-meta";
+        meta.textContent = `${formatDistance(site.distanceKm)} ・ ${site.type || "避難場所"}`;
+        info.append(name, meta);
+
+        item.append(rank, info, makeRouteLink(site, "経路", "route-button"));
+        nearbyList.appendChild(item);
+      });
+    }
+
+    function createPopup(site, distance) {
+      const wrapper = document.createElement("div");
+      const title = document.createElement("strong");
+      title.className = "popup-title";
+      title.textContent = site.name;
+      const type = document.createElement("p");
+      type.className = "popup-type";
+      type.textContent = site.type || "避難場所";
+      wrapper.append(title, type);
+
+      if (Number.isFinite(distance)) {
+        const distanceLine = document.createElement("p");
+        distanceLine.className = "popup-distance";
+        distanceLine.textContent = `直線距離：約 ${formatDistance(distance)}`;
+        wrapper.appendChild(distanceLine);
+      }
+      wrapper.appendChild(makeRouteLink(site, "徒歩ルートを開く ↗", "popup-route"));
+      return wrapper;
+    }
+
+    function renderMap(matched, ranked, nearest) {
+      if (!map || !window.L) return;
+
+      shelterLayer.clearLayers();
+      userLayer.clearLayers();
+
+      const distanceById = new Map(ranked.map((item) => [item.id, item.distanceKm]));
+      matched.forEach((site) => {
+        const isNearest = Boolean(nearest && nearest.id === site.id);
+        const marker = window.L.circleMarker([site.lat, site.lng], {
+          radius: isNearest ? 8 : 5,
+          color: isNearest ? "#a94a13" : "#ffffff",
+          weight: isNearest ? 3 : 2,
+          fillColor: isNearest ? "#f29a54" : "#0f766e",
+          fillOpacity: 0.95
+        });
+        marker.bindPopup(createPopup(site, distanceById.get(site.id)));
+        marker.addTo(shelterLayer);
+      });
+
+      if (currentLocation) {
+        const currentMarker = window.L.circleMarker(
+          [currentLocation.lat, currentLocation.lng],
+          { radius: 8, color: "#ffffff", weight: 3, fillColor: "#2869d2", fillOpacity: 1 }
+        );
+        currentMarker.bindPopup("現在地（端末の位置情報）");
+        currentMarker.addTo(userLayer);
+      }
+
+      const points = [];
+      if (currentLocation) {
+        points.push([currentLocation.lat, currentLocation.lng]);
+        ranked.slice(0, 5).forEach((site) => points.push([site.lat, site.lng]));
+      } else {
+        matched.forEach((site) => points.push([site.lat, site.lng]));
+      }
+
+      if (points.length > 1) {
+        map.fitBounds(window.L.latLngBounds(points).pad(0.12), {
+          padding: [22, 22],
+          maxZoom: 13
+        });
+      } else if (points.length === 1) {
+        map.setView(points[0], 12);
+      } else {
+        map.setView(DEFAULT_CENTER, 10);
+      }
+    }
+
+    function renderAll() {
+      const matched = eligibleFacilities();
+      const ranked = currentLocation
+        ? matched
+            .map((site) => ({ ...site, distanceKm: distanceKm(currentLocation, site) }))
+            .sort((a, b) => a.distanceKm - b.distanceKm || a.name.localeCompare(b.name, "ja"))
+        : [];
+      const nearest = ranked.length ? ranked[0] : null;
+
+      facilityCount.textContent = `この区分の対応施設：${matched.length}件`;
+      hazardBadge.textContent = HAZARD_LABELS[selectedHazard];
+      hazardBadge.dataset.hazard = selectedHazard;
+
+      renderNearest(nearest);
+      renderNearby(ranked);
+      renderMap(matched, ranked, nearest);
+    }
+
+    function setLocationStatus(message, tone) {
+      locationStatus.textContent = message;
+      locationStatus.dataset.tone = tone || "neutral";
+    }
+
+    function handleLocationError(error) {
+      const isLocalhost = ["localhost", "127.0.0.1", "::1"].includes(window.location.hostname);
+      if (!window.isSecureContext && !isLocalhost) {
+        return "位置情報の利用にはHTTPSまたはlocalhostが必要です。READMEのローカル起動手順をお試しください。";
+      }
+
+      if (error && error.code === 1) {
+        return "位置情報が許可されていません。ブラウザーのサイト設定で位置情報を許可してください。";
+      }
+      if (error && error.code === 2) {
+        return "現在地を取得できませんでした。端末の位置情報サービスを確認して再試行してください。";
+      }
+      if (error && error.code === 3) {
+        return "位置情報の取得がタイムアウトしました。電波状況を確認して再試行してください。";
+      }
+      return "現在地を取得できませんでした。HTTPSまたはlocalhostで開いているか確認してください。";
+    }
+
+    function getCurrentLocation() {
+      if (!navigator.geolocation) {
+        setLocationStatus("このブラウザーは位置情報に対応していません。", "error");
+        return;
+      }
+
+      locateButton.disabled = true;
+      setLocationStatus("現在地を取得しています。端末の許可ダイアログに応答してください。", "loading");
+
+      try {
+        navigator.geolocation.getCurrentPosition(
+          (position) => {
+            currentLocation = {
+              lat: position.coords.latitude,
+              lng: position.coords.longitude,
+              accuracy: position.coords.accuracy
+            };
+            locateButton.disabled = false;
+            const accuracyText = Number.isFinite(currentLocation.accuracy)
+              ? `（位置精度の目安：約${Math.round(currentLocation.accuracy)}m）`
+              : "";
+            setLocationStatus(`現在地を取得しました${accuracyText}。`, "success");
+            renderAll();
+          },
+          (error) => {
+            locateButton.disabled = false;
+            let message = handleLocationError(error);
+            if (currentLocation) {
+              message += " 前回取得した位置で案内を続けています。";
+            }
+            setLocationStatus(message, "error");
+          },
+          { enableHighAccuracy: true, timeout: 20000, maximumAge: 30000 }
+        );
+      } catch (error) {
+        locateButton.disabled = false;
+        setLocationStatus(handleLocationError(error), "error");
+      }
+    }
+
+    document.querySelectorAll(".hazard-button").forEach((button) => {
+      button.addEventListener("click", () => {
+        selectedHazard = button.dataset.hazard;
+        document.querySelectorAll(".hazard-button").forEach((item) => {
+          item.setAttribute("aria-pressed", String(item === button));
+        });
+        renderAll();
+      });
+    });
+
+    locateButton.addEventListener("click", getCurrentLocation);
+
+    function showMapFallback(message) {
+      mapStatus.textContent = message;
+      mapStatus.hidden = false;
+    }
+
+    function initializeMap() {
+      if (!window.L || map) return;
+
+      try {
+        map = window.L.map("map", { scrollWheelZoom: false, minZoom: 3 }).setView(DEFAULT_CENTER, 10);
+        window.L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+          maxZoom: 19,
+          attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors'
+        }).addTo(map);
+
+        shelterLayer = window.L.layerGroup().addTo(map);
+        userLayer = window.L.layerGroup().addTo(map);
+        mapStatus.hidden = true;
+        renderAll();
+        window.setTimeout(() => map.invalidateSize(), 100);
+      } catch (error) {
+        showMapFallback("地図を初期化できませんでした。施設リストと徒歩ルートは利用できます。");
+      }
+    }
+
+    function loadLeaflet() {
+      if (window.L) {
+        initializeMap();
+        return;
+      }
+      const script = document.createElement("script");
+      script.src = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js";
+      script.onload = initializeMap;
+      script.onerror = () => {
+        showMapFallback("地図ライブラリを読み込めません。施設リストは利用できます。インターネット接続を確認してください。");
+      };
+      document.head.appendChild(script);
+    }
+
+    renderAll();
+    loadLeaflet();
+  </script>
+</body>
+</html>
