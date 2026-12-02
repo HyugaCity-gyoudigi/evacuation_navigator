@@ -203,6 +203,7 @@
     .route-status[data-tone="success"] { border-color: #a9d2bd; background: #eff9f3; color: #285d42; }
     .route-status[data-tone="error"] { border-color: #e5c39e; background: #fff7ed; color: #78491d; }
     .route-status[data-tone="error"]::before { color: var(--amber); }
+    .map-route-status { margin: 0 0 12px; }
     .route-button {
       display: inline-flex; align-items: center; justify-content: center; gap: 7px;
       min-height: 42px; margin-top: 12px; padding: 8px 14px;
@@ -375,20 +376,21 @@
           <div class="panel-heading">
             <div>
               <p class="section-kicker">OPENSTREETMAP</p>
-              <h2 id="map-heading">最寄り施設までの徒歩ルート</h2>
+              <h2 id="map-heading">最寄り施設までの徒歩ルート（OpenStreetMap）</h2>
             </div>
           </div>
+          <p id="map-route-status" class="route-status map-route-status" role="status" aria-live="polite" data-tone="neutral">現在地を取得すると、最寄り施設までの徒歩ルートをこのOpenStreetMap上に表示します。</p>
           <div class="map-frame">
             <div id="map" role="application" aria-label="現在地から最寄りの対応施設までのOpenStreetMap徒歩ルート"></div>
             <div id="map-status" class="map-status" role="status">地図を読み込んでいます。地図が表示されない場合も、候補一覧は利用できます。</div>
           </div>
           <div class="map-legend" aria-label="地図の凡例">
-            <span class="legend-item"><i class="legend-dot current"></i>現在地</span>
+            <span class="legend-item"><i class="legend-dot current"></i>出発地点（現在地）</span>
             <span class="legend-item"><i class="legend-dot"></i>選択災害の対応施設</span>
-            <span class="legend-item"><i class="legend-dot nearest"></i>最寄り施設</span>
+            <span class="legend-item"><i class="legend-dot nearest"></i>到着地点（最寄り施設）</span>
             <span class="legend-item"><i class="legend-line" aria-hidden="true"></i>徒歩ルート</span>
           </div>
-          <p class="map-note">背景地図：OpenStreetMap。位置情報取得後、最寄りの対応施設までの徒歩ルートを表示します。ルート取得時は現在地・目的地の座標をルーティングサービスへ送信します。災害時の通行可能性は保証されません。</p>
+          <p class="map-note">背景地図：OpenStreetMap。青緑の線が徒歩ルート、丸印が出発地点と最寄り施設です。ルート取得時は現在地・目的地の座標をルーティングサービスへ送信します。災害時の通行可能性は保証されません。</p>
         </section>
       </section>
     </section>
@@ -452,6 +454,7 @@
     let markersLayer = null;
     let positionLayer = null;
     let routeLayer = null;
+    let routeEndpointsLayer = null;
     let routeController = null;
     let routeRequestToken = 0;
     let routeState = { key: null, facilityId: null, status: "idle", message: "", latLngs: null };
@@ -608,11 +611,20 @@
         : { tone: "neutral", message: "地図の読み込み後に徒歩経路を表示します。" };
     }
 
-    function setRouteStatus(facilityId, tone, message) {
-      const status = $("#osm-route-status");
-      if (!status || status.dataset.facilityId !== String(facilityId)) return;
+    function setMapRouteStatus(tone, message) {
+      const status = $("#map-route-status");
+      if (!status) return;
       status.dataset.tone = tone;
       status.textContent = message;
+    }
+
+    function setRouteStatus(facilityId, tone, message) {
+      const status = $("#osm-route-status");
+      if (status && status.dataset.facilityId === String(facilityId)) {
+        status.dataset.tone = tone;
+        status.textContent = message;
+      }
+      setMapRouteStatus(tone, message);
     }
 
     function clearOsmRoute() {
@@ -622,11 +634,13 @@
         routeController = null;
       }
       if (routeLayer) routeLayer.clearLayers();
+      if (routeEndpointsLayer) routeEndpointsLayer.clearLayers();
       routeState = { key: null, facilityId: null, status: "idle", message: "", latLngs: null };
     }
 
-    function drawOsmRoute(latLngs) {
+    function drawOsmRoute(latLngs, nearest) {
       routeLayer.clearLayers();
+      if (routeEndpointsLayer) routeEndpointsLayer.clearLayers();
       L.polyline(latLngs, {
         color: "#f6f8f8",
         weight: 9,
@@ -637,14 +651,27 @@
         className: "osm-route-casing"
       }).addTo(routeLayer);
       L.polyline(latLngs, {
-        color: "#079fba",
-        weight: 5,
+        color: "#006d83",
+        weight: 6,
         opacity: 0.98,
         lineCap: "round",
         lineJoin: "round",
         interactive: false,
         className: "osm-route-line"
       }).addTo(routeLayer);
+
+      if (routeEndpointsLayer && currentPosition && nearest) {
+        const hazardColor = getComputedStyle(document.body)
+          .getPropertyValue("--hazard-strong").trim() || "#bd5d0a";
+        L.circleMarker([currentPosition.lat, currentPosition.lon], {
+          radius: 8, color: "#ffffff", weight: 3,
+          fillColor: "#355f86", fillOpacity: 1
+        }).bindTooltip("出発地点（現在地）").addTo(routeEndpointsLayer);
+        L.circleMarker([nearest.lat, nearest.lon], {
+          radius: 9, color: "#ffffff", weight: 3,
+          fillColor: hazardColor, fillOpacity: 1
+        }).bindTooltip(`到着地点：${escapeHtml(nearest.name)}`).addTo(routeEndpointsLayer);
+      }
     }
 
     function focusOsmRoute(latLngs) {
@@ -662,7 +689,10 @@
 
       const key = makeOsmRouteKey(nearest);
       if (routeState.key === key) {
-        if (routeState.status === "success") focusOsmRoute(routeState.latLngs);
+        if (routeState.status === "success") {
+          drawOsmRoute(routeState.latLngs, nearest);
+          focusOsmRoute(routeState.latLngs);
+        }
         return;
       }
 
@@ -674,6 +704,7 @@
       const controller = new AbortController();
       routeController = controller;
       routeLayer.clearLayers();
+      if (routeEndpointsLayer) routeEndpointsLayer.clearLayers();
       routeState = {
         key, facilityId: nearest.id, status: "loading",
         message: "OpenStreetMapの徒歩経路を取得しています…", latLngs: null
@@ -706,10 +737,10 @@
           throw new Error("Invalid route coordinates");
         }
 
-        drawOsmRoute(latLngs);
+        drawOsmRoute(latLngs, nearest);
         const distanceKm = Number.isFinite(Number(route.distance)) ? Number(route.distance) / 1000 : null;
         const distanceText = distanceKm === null ? "" : `（約 ${formatDistance(distanceKm)}）`;
-        const message = `OpenStreetMapの徒歩経路を表示中${distanceText}。`;
+        const message = `OpenStreetMap上に徒歩経路を表示中${distanceText}。`;
         routeState = {
           key, facilityId: nearest.id, status: "success", message, latLngs, distanceKm
         };
@@ -719,6 +750,7 @@
         if (requestToken !== routeRequestToken) return;
         if (error && error.name === "AbortError" && !timedOut) return;
         routeLayer.clearLayers();
+        if (routeEndpointsLayer) routeEndpointsLayer.clearLayers();
         const message = "徒歩経路を取得できませんでした。接続を確認するか、Googleマップで確認してください。";
         routeState = { key, facilityId: nearest.id, status: "error", message, latLngs: null };
         setRouteStatus(nearest.id, "error", message);
@@ -765,10 +797,12 @@
       host.replaceChildren();
 
       if (!currentPosition) {
+        setMapRouteStatus("neutral", "現在地を取得すると、最寄り施設までの徒歩ルートをこのOpenStreetMap上に表示します。");
         host.append(createEmptyState("「現在地を取得」を押すと、選択した災害に対応する施設を近い順に案内します。"));
         return;
       }
       if (ranked.length === 0) {
+        setMapRouteStatus("neutral", "この災害区分に対応する施設がないため、徒歩ルートを表示できません。");
         host.append(createEmptyState("この災害区分に該当する施設データがありません。"));
         return;
       }
@@ -808,6 +842,7 @@
       const statusInfo = routeStatusFor(nearest);
       routeStatus.dataset.tone = statusInfo.tone;
       routeStatus.textContent = statusInfo.message;
+      setMapRouteStatus(statusInfo.tone, statusInfo.message);
 
       card.append(label, name, type, distanceRow, routeStatus);
       card.append(createRouteLink(nearest, "Googleマップで確認 ↗", "route-button google-route-button"));
@@ -1001,9 +1036,10 @@
           maxZoom: 19,
           attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors'
         }).addTo(map);
-        routeLayer = L.layerGroup().addTo(map);
         markersLayer = L.layerGroup().addTo(map);
+        routeLayer = L.layerGroup().addTo(map);
         positionLayer = L.layerGroup().addTo(map);
+        routeEndpointsLayer = L.layerGroup().addTo(map);
         $("#map-status").hidden = true;
         renderAll();
         window.setTimeout(() => map.invalidateSize(), 100);
