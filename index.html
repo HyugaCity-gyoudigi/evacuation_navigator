@@ -381,9 +381,7 @@
               <strong id="nearest-distance" class="distance-value"></strong>
             </div>
 
-            <p id="osm-route-status" class="route-status" data-tone="neutral" role="status" aria-live="polite">
-              現在地を取得すると、OpenStreetMap上に徒歩経路を表示します。
-            </p>
+            <p id="osm-route-status" class="route-status" data-tone="neutral" hidden aria-hidden="true"></p>
 
             <div class="nearest-map-block">
               <div class="nearest-map-heading">
@@ -743,8 +741,7 @@
 
         drawOsmRoute(latLngs, nearest);
         const distanceKm = Number.isFinite(Number(route.distance)) ? Number(route.distance) / 1000 : null;
-        const distanceText = distanceKm === null ? "" : `（約 ${formatDistance(distanceKm)}）`;
-        const message = `OpenStreetMapの地図に徒歩経路を表示中${distanceText}。`;
+        const message = "";
         routeState = {
           key, facilityId: nearest.id, status: "success", message, latLngs, distanceKm
         };
